@@ -1,6 +1,3 @@
-# Deming Metals Data source: Rico et al. (2024)
-# DOI: https://doi.org/10.1594/PANGAEA.970399
-
 # Load Packages
 library(tidyverse)
 library(readxl)
@@ -16,6 +13,7 @@ library(ggplot2)
 library(scico)
 library(fuzzyjoin)
 library(patchwork)
+library(ggtext)
 
 ################################### Data import ####################################
 
@@ -123,9 +121,9 @@ DL_sediments <- DL_sediments %>%
 DL_sediments <- DL_sediments %>%
   mutate(
     layer = case_when(
-      Lake.Depth..m. <= 5 ~ "L1",
-      Lake.Depth..m. > 5 &  Lake.Depth..m. <= 10 ~ "L2",
-      Lake.Depth..m. > 10 &  Lake.Depth..m. <= 17 ~ "L3"
+      Lake.Depth..m. <= 5 ~ "L1: Biological Uptake",
+      Lake.Depth..m. > 5 &  Lake.Depth..m. <= 10 ~ "L2: Iron Oxides",
+      Lake.Depth..m. > 10 &  Lake.Depth..m. <= 17 ~ "L3: Dissolved Fe and Ferrous Minerals"
     )
   )
 
@@ -134,7 +132,7 @@ DL_model <- lm(P_auth ~ Fe_auth, data = DL_sediments)
 
 DL_stats <- tibble(
   R2 = summary(DL_model)$r.squared,
-  n = nrow(DL_FP),
+  n = nrow(DL_sediments),
   pval = summary(DL_model)$coefficients[2,4]
 )
 
@@ -153,8 +151,38 @@ DL_stats <- DL_stats %>%
     )
   )
 
-palette3 <- c("#44AA99", "#CC6677", "#88CCEE")
+## Dataset excluding the two deepest L3 samples
+DL_subset <- DL_sediments %>%
+  arrange(desc(Lake.Depth..m.)) %>%
+  slice(-(1:2))
 
+# Second regression model
+DL_subset_model <- lm(P_auth ~ Fe_auth, data = DL_subset)
+
+DL_subset_stats <- tibble(
+  R2 = summary(DL_subset_model)$r.squared,
+  n = nrow(DL_sediments),
+  pval = summary(DL_subset_model)$coefficients[2,4]
+)
+
+#Annotation Label
+
+DL_subset_stats <- DL_subset_stats %>%
+  mutate(
+    lab = paste0(
+      "R² = ", formatC(R2, digits = 4, format = "f"),
+      "\np = ",
+      ifelse(
+        pval < 0.001,
+        "< 0.001",
+        formatC(pval, digits = 3, format = "f")
+      )
+    )
+  )
+
+#color pallete
+palette3 <- c("#44AA99", "#CC6677", "#88CCEE")
+  
 # Regression plot
 Fig3D <- ggplot(
   DL_sediments,
@@ -167,20 +195,29 @@ Fig3D <- ggplot(
     method = "lm",
     se = FALSE,
     linewidth = 1.25,
-    color = "#544c4a",
+    color = "grey",
     lineend = "round",
-    alpha = 0.8
+    alpha = 0.3
   ) +
-  
+  geom_smooth(
+    data = DL_subset,
+    aes(x = Fe_auth, y = P_auth),
+    method = "lm",
+    se = FALSE,
+    linewidth = 1.25,
+    color = "#544c4a",
+    linetype = "dashed",
+    inherit.aes = FALSE
+  ) +
   geom_label(
-    data = DL_stats,
+    data = DL_subset_stats,
     aes(
-      x = 0.2,
-      y = 0.045,
+      x = 0.03,
+      y = 0.042,
       label = lab
     ),
     fill = alpha("white", 0.85),
-    label.size = 0.5,
+    linewidth = 0.5,
     size = 3,
     fontface = "bold",
     label.padding = unit(0.6, "lines"),
@@ -190,10 +227,10 @@ Fig3D <- ggplot(
     vjust = 1.0,
     color = "#544c4a"
   ) +
-  
   scale_color_manual(
     values = palette3,
-    breaks = c("L1", "L2", "L3"),
+    breaks = c("L1: Biological Uptake", "L2: Iron Oxides", 
+               "L3: Dissolved Fe and Ferrous Minerals"),
     name = "Layer"
   ) +
   
@@ -206,12 +243,9 @@ Fig3D <- ggplot(
     panel.grid.minor = element_blank(),
     panel.grid.major.x = element_blank(),
     panel.grid.major.y = element_blank(),
-    legend.position = c(0.15, 0.8),
-    legend.background = element_rect(
-      fill = alpha("white", 0.85),
-      color = "#544c4a"
-    ),
-    legend.title = element_text(face = "bold", size = 8),
+    legend.position = c(0.3, 0.7),
+    legend.background = element_blank(),
+    legend.title = element_blank(),
     legend.text = element_text(color = "black", size = 8),
     axis.title = element_text(size = 10),
     axis.text = element_text(size = 8),
