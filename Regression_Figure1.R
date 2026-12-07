@@ -14,6 +14,7 @@ library(patchwork)
 library(ggrepel)
 library(writexl)
 library(scales)
+library(readxl)
 
 ################################### Data import ####################################
 
@@ -34,7 +35,7 @@ BL_sediment <- read_csv("BL_sediment_data_v2.csv")
 # Archean and early Proterozoic Shale 
 # Compilation is on Zenodo Data Repository DOI:10.5281/zenodo.21953894
 
-Archean_shale <- read_xlsx("Compiled_Shale.xlsx")
+Archean_shale <- read_csv("Compiled_Shale.csv")
 
 # Modern hydrothermal vent and BIF data
 #Compilation is on Zenodo Data Repository DOI:10.5281/zenodo.21953894
@@ -400,8 +401,8 @@ lakes_plot <- ggplot(
     lineend = "round"
   ) +
   geom_abline(
-    intercept = coef(DL_lm_no_outliers)[1],
-    slope = coef(DL_lm_no_outliers)[2],
+    intercept = DL_no_outliers_regression_table$intercept,
+    slope = DL_no_outliers_regression_table$slope,
     linetype = "longdash",
     lineend = "round",
     color = "#88CCEE",
@@ -425,8 +426,8 @@ lakes_plot <- ggplot(
   ) +
 
   labs(
-    x = expression("Authigenic Fe (mol kg"^{-1}*")"),
-    y = expression("Authigenic P (mol kg"^{-1}*")"),
+    x = expression("Non-Detrital Fe (mol kg"^{-1}*")"),
+    y = expression("Non-Detrital (mol kg"^{-1}*")"),
     color = "Lake",
     title = "Ferruginous Lakes",
     tag = "A"
@@ -604,7 +605,7 @@ Archean_top6<- Archean_top6 %>%
 
 #Filter top 6 from  regression table
 regression_table_top6 <- ArcheanShale_regression_table %>%
-  filter(`Formation/ODP Site` %in% top6_shalenames)
+  filter(`Formation` %in% top6_shalenames)
 
 Archean_top6_label_data <- tibble(
   `Formation_label` = unique(Archean_top6$`Formation_label`)
@@ -621,7 +622,7 @@ Archean_top6_label_data <- tibble(
 shale_linetypes <- regression_table_top6 %>%
   mutate(
     Formation_label = str_remove(
-      `Formation/ODP Site`,
+      `Formation`,
       " Formation$"
     )
   ) %>%
@@ -670,8 +671,8 @@ Top6_shaleplot <- ggplot(
   ) +
   
   labs(
-    x = expression("Authigenic Fe (mol kg"^{-1}*")"),
-    y = expression("Authigenic P (mol kg"^{-1}*")"),
+    x = expression("Non-Detrital Fe (mol kg"^{-1}*")"),
+    y = expression("Non-Detrital P (mol kg"^{-1}*")"),
     color = "Formation",
     title = "Archean Shales",
     tag = "C"
@@ -776,6 +777,13 @@ IFs <- IFs %>%
     P_auth_pct  = 100 * P_auth / P_molkg
   )
 
+# Make effective Fe and P based on available Al data
+IFs <- IFs %>%
+  mutate(
+    Fe_eff = coalesce(Fe_auth, Fe_molkg),
+    P_eff  = coalesce(P_auth, P_molkg)
+  )
+
 # Linear regressions of IFs
 
 Hydrothermal_regression_table <- IFs %>%
@@ -783,8 +791,15 @@ Hydrothermal_regression_table <- IFs %>%
   group_by(Formation_Location) %>%
   nest() %>%
   mutate(
-    n = map_int(data, nrow),
-    model = map(data, ~ lm(P_molkg ~ Fe_molkg, data = .x)),
+    n = map_int(
+      data,
+      ~ sum(!is.na(.x$Fe_auth) & !is.na(.x$P_auth))),
+    model = map(
+      data,
+      ~ lm(
+        P_auth ~ Fe_auth,
+        data = filter(.x, !is.na(Fe_auth), !is.na(P_auth))
+      )),
     glance = map(model, broom::glance),
     tidy = map(model, broom::tidy)
   ) %>%
@@ -792,8 +807,8 @@ Hydrothermal_regression_table <- IFs %>%
     intercept = map_dbl(model, ~ coef(.x)[1]),
     slope = map_dbl(model, ~ coef(.x)[2]),
     # 95% CI for slope
-    slope_ci_low = map_dbl(model, ~ confint(.x)["Fe_molkg", 1]),
-    slope_ci_high = map_dbl(model, ~ confint(.x)["Fe_molkg", 2]),
+    slope_ci_low = map_dbl(model, ~ confint(.x)["Fe_auth", 1]),
+    slope_ci_high = map_dbl(model, ~ confint(.x)["Fe_auth", 2]),
     slope_95CI = paste0(
       round(slope_ci_low, 3),
       " to ",
@@ -805,7 +820,7 @@ Hydrothermal_regression_table <- IFs %>%
     p_value = map_dbl(
       tidy,
       ~ .x %>%
-        filter(term == "Fe_molkg") %>%
+        filter(term == "Fe_auth") %>%
         pull(p.value)
     ),
     significance = case_when(
@@ -842,11 +857,13 @@ ArcheanIF_regression_table <- IFs %>%
   group_by(`Formation_Location`) %>%
   nest() %>%
   mutate(
-    n = map_int(data, nrow)
+    n = map_int(data, 
+                ~sum(!is.na(.x$Fe_eff) & !is.na(.x$P_eff))
+                )
   ) %>%
   filter(n >= 3) %>%
   mutate(
-    model = map(data, ~ lm(P_molkg ~ Fe_molkg, data = .x)),
+    model = map(data, ~ lm(P_eff ~ Fe_eff, data = filter(.x, !is.na(Fe_eff), !is.na(P_eff)))),
     glance = map(model, broom::glance),
     tidy = map(model, broom::tidy)
   ) %>%
@@ -854,8 +871,8 @@ ArcheanIF_regression_table <- IFs %>%
     intercept = map_dbl(model, ~ coef(.x)[1]),
     slope = map_dbl(model, ~ coef(.x)[2]),
     # 95% CI for slope
-    slope_ci_low = map_dbl(model, ~ confint(.x)["Fe_molkg", 1]),
-    slope_ci_high = map_dbl(model, ~ confint(.x)["Fe_molkg", 2]),
+    slope_ci_low = map_dbl(model, ~ confint(.x)["Fe_eff", 1]),
+    slope_ci_high = map_dbl(model, ~ confint(.x)["Fe_eff", 2]),
     slope_95CI = paste0(
       round(slope_ci_low, 3),
       " to ",
@@ -866,7 +883,7 @@ ArcheanIF_regression_table <- IFs %>%
     pearson_r = sign(slope) * sqrt(r_squared),
     p_value = map_dbl(
       tidy,
-      ~ filter(.x, term == "Fe_molkg") %>%
+      ~ filter(.x, term == "Fe_eff") %>%
         pull(p.value)
     ),
     significance = case_when(
@@ -968,8 +985,8 @@ IF_linetypes <- setNames(
 Archean_IF_plot <- ggplot(
 IFs_top6_archean,
   aes(
-    x = Fe_molkg,
-    y = P_molkg,
+    x = Fe_eff,
+    y = P_eff,
     color = `Formation_label`
   )
 ) +
@@ -1000,8 +1017,8 @@ IFs_top6_archean,
   ) +
 
   labs(
-    x = expression("Fe (mol kg"^{-1}*")"),
-    y = expression("P (mol kg"^{-1}*")"),
+    x = expression("Non-Detrital Fe (mol kg"^{-1}*")"),
+    y = expression("Non-Detrital P (mol kg"^{-1}*")"),
     color = "Formation",
     title = "Archean IFs",
     tag = "D"
@@ -1043,8 +1060,8 @@ HF_linetypes <- setNames(
 Hydro_IF_plot <- ggplot(
   Hydro_top2,
   aes(
-    x = Fe_molkg,
-    y = P_molkg,
+    x = Fe_auth,
+    y = P_auth,
     color = `Formation_Location`
   )
 ) +
@@ -1075,8 +1092,8 @@ Hydro_IF_plot <- ggplot(
   ) +
   
   labs(
-    x = expression("Fe (mol kg"^{-1}*")"),
-    y = expression("P (mol kg"^{-1}*")"),
+    x = expression("Non-Detrital Fe (mol kg"^{-1}*")"),
+    y = expression("Non-Detrital P (mol kg"^{-1}*")"),
     color = "Formation",
     title = "Hydrothermal IFs",
     tag = "B"
@@ -1172,7 +1189,7 @@ write.csv(
 
 write.csv(
   ArcheanIF_regression_table,
-  "ArcheanIF_regression_table.csv",
+  "Test_ArcheanIF_regression_table.csv",
   row.names = FALSE
 )
 

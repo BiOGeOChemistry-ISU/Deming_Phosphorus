@@ -142,6 +142,10 @@ layer_labels <- data.frame(
 DL_water <- DL_water %>%
   arrange(Depth)
 
+#Scale for plotting 
+scale_factor <- max(DL_water$dP_umol, na.rm = TRUE) /
+  max(DL_water$dFe_umol, na.rm = TRUE)
+
 #Figure plot
 
 Fig2a <- ggplot() +
@@ -364,7 +368,7 @@ Fig2b <- ggplot() +
   )+
   geom_ribbon(
     data = dat_interp,
-    aes(y = Depth, xmin = ribbon_baseline, xmax = Chl_trans, fill = "Chl"),
+    aes(y = Depth, xmin = min(x_lims), xmax = Chl_trans, fill = "Chl"),
     alpha = 0.3,
     color = NA,
     na.rm = TRUE,
@@ -410,7 +414,7 @@ Fig2b <- ggplot() +
     name = "Depth (m)"
   ) +
   scale_x_continuous(
-    name = expression(paste("Authigenic pP & pFe (", mu, "M)")),
+    name = expression(paste("Non-Detrital pP & pFe (", mu, "M)")),
     sec.axis = sec_axis(~ (. - offset_chl) / scale_chl, 
                         name = expression(paste("Chlorophyll (", mu, "g ", L^{-1}, ")"))),
     breaks = pretty(x_lims, n = 5)
@@ -538,30 +542,28 @@ Water_column_regression_table <-DL_water %>%
 
 Water_column_regression_table 
 
-r2_dat_DL_Aug2022_Water <- DL_water %>%
-  group_by(L) %>%
-  summarise(
-    R2   = summary(lm(pP_auth ~ pFe_auth))$r.squared,
-    n    = n(),
-    pval = summary(lm(pP_auth ~ pFe_auth))$coefficients[2,4]
-  ) %>%
-  ungroup() %>%
+r2_dat_DL_Aug2022_Water <- Water_column_regression_table %>%
   arrange(L) %>%
+  ungroup() %>%
   mutate(
-    line_type = if_else(pval <= 0.05, "solid", "longdash"),
     lab = paste0(
       "L", L,
-      "\nR² = ", formatC(R2, digits = 4, format = "f"),
-      "\np = ", ifelse(pval < 0.05, "< 0.05",
-                       formatC(pval, digits = 3, format = "f"))
+      "\nSlope = ", round(slope, 3),
+      "\nR² = ", round(r_squared, 4),
+      "\np = ",
+      ifelse(
+        p_value < 0.05,
+        "< 0.05",
+        round(p_value, 3)
+      )
     ),
     x_label = c(1.6, 3.4, 5.2),
     y_label = 3.9
   )
 
-DL_Aug2022_Water_plot <- DL_Aug2022_Water %>%
+DL_Aug2022_Water_plot <- DL_water %>%
   left_join(
-    r2_dat_DL_Aug2022_Water %>% select(L, line_type),
+    r2_dat_DL_Aug2022_Water %>% select(L, linetype),
     by = "L"
   )
 
@@ -569,7 +571,7 @@ DL_Aug2022_Water_plot <- DL_Aug2022_Water %>%
 #plot figure
 Fig2C <- ggplot(DL_Aug2022_Water_plot, aes(pFe_auth, pP_auth, color = L)) +
   geom_point(alpha = 0.8, size = 3) +
-  geom_smooth(aes(linetype = line_type), method = "lm", se = FALSE, linewidth = 1.25, lineend = "round") +
+  geom_smooth(aes(linetype = linetype), method = "lm", se = FALSE, linewidth = 1.25, lineend = "round") +
   geom_label(
     data = r2_dat_DL_Aug2022_Water,
     aes(x = x_label, y = y_label,
@@ -577,7 +579,7 @@ Fig2C <- ggplot(DL_Aug2022_Water_plot, aes(pFe_auth, pP_auth, color = L)) +
       color = L,
     ),
     fill = alpha("white", 0.85),
-    label.size = 0.5,
+    linewidth = 0.5,
     size = 3,
     fontface = "bold",
     label.padding = unit(0.4, "lines"),
@@ -591,8 +593,8 @@ Fig2C <- ggplot(DL_Aug2022_Water_plot, aes(pFe_auth, pP_auth, color = L)) +
   scale_y_continuous(breaks = seq(0,4, by = 1)) +
   guides(color = "none") +
   labs(
-    x = expression(paste("Authigenic pFe (", mu, "M)")),
-    y = expression(paste("Authigenic pP (", mu, "M)"))
+    x = expression(paste("Non-Detrital pFe (", mu, "M)")),
+    y = expression(paste("Non-Detrital pP (", mu, "M)"))
   ) +
   scale_linetype_identity() +
   guides(
@@ -647,3 +649,4 @@ write.csv(
   "Water_column_regression_table.csv",
   row.names = FALSE
 )
+

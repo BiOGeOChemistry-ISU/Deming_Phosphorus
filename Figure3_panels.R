@@ -122,7 +122,7 @@ DL_sediments <- DL_sediments %>%
   mutate(
     layer = case_when(
       Lake.Depth..m. <= 5 ~ "L1: Biological Uptake",
-      Lake.Depth..m. > 5 &  Lake.Depth..m. <= 10 ~ "L2: Iron Oxides",
+      Lake.Depth..m. > 5 &  Lake.Depth..m. <= 10 ~ "L2: Fe Oxides",
       Lake.Depth..m. > 10 &  Lake.Depth..m. <= 17 ~ "L3: Dissolved Fe and Ferrous Minerals"
     )
   )
@@ -161,7 +161,8 @@ DL_subset_model <- lm(P_auth ~ Fe_auth, data = DL_subset)
 
 DL_subset_stats <- tibble(
   R2 = summary(DL_subset_model)$r.squared,
-  n = nrow(DL_sediments),
+  slope = coef(DL_subset_model)[2],
+  n = nrow(DL_subset),
   pval = summary(DL_subset_model)$coefficients[2,4]
 )
 
@@ -170,7 +171,8 @@ DL_subset_stats <- tibble(
 DL_subset_stats <- DL_subset_stats %>%
   mutate(
     lab = paste0(
-      "R² = ", formatC(R2, digits = 4, format = "f"),
+      "Slope = ", formatC(slope, digits = 3, format = "f"),
+      "\nR² = ", formatC(R2, digits = 4, format = "f"),
       "\np = ",
       ifelse(
         pval < 0.001,
@@ -213,7 +215,7 @@ Fig3D <- ggplot(
     data = DL_subset_stats,
     aes(
       x = 0.03,
-      y = 0.042,
+      y = 0.045,
       label = lab
     ),
     fill = alpha("white", 0.85),
@@ -224,19 +226,19 @@ Fig3D <- ggplot(
     show.legend = FALSE,
     inherit.aes = FALSE,
     hjust = 0.5,
-    vjust = 1.0,
+    vjust = 0.8,
     color = "#544c4a"
   ) +
   scale_color_manual(
     values = palette3,
-    breaks = c("L1: Biological Uptake", "L2: Iron Oxides", 
+    breaks = c("L1: Biological Uptake", "L2: Fe Oxides", 
                "L3: Dissolved Fe and Ferrous Minerals"),
     name = "Layer"
   ) +
   
   labs(tag = "D",
-    x = expression(paste("Authigenic Fe (mol ", kg^{-1}, ")")),
-    y = expression(paste("Authigenic P (mol ", kg^{-1}, ")"))
+    x = expression(paste("Non-Detrital Fe (mol ", kg^{-1}, ")")),
+    y = expression(paste("Non-Detrital P (mol ", kg^{-1}, ")"))
   ) +
   theme_bw() +
   theme(
@@ -340,7 +342,7 @@ Fig3a <- ggplot() +
   ) +
   #Double x axis (dFe top and dP bottom)
   scale_x_continuous(
-    name = expression(paste("Authigenic P (mol ", kg^{-1}, ")"))
+    name = expression(paste("Non-Detrital P (mol ", kg^{-1}, ")"))
   ) +
   labs(tag = "A") +
   theme_bw() +
@@ -420,7 +422,7 @@ Fig3b <- ggplot() +
     breaks = seq(0, 16, by = 2)
   ) +
   scale_x_continuous(
-    name = expression(paste("Authigenic Fe (mol ", kg^{-1}, ")"))
+    name = expression(paste("Non-Detrital Fe (mol ", kg^{-1}, ")"))
   ) +
   labs(tag = "B") +
   theme_bw() +
